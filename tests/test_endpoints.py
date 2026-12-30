@@ -147,3 +147,26 @@ class TestAvg:
         out = post(client, "/avg", players, balance_females=True)
         assert females_in(out["team_a"]) == females_in(out["team_b"]) == 2
         assert out["female_difference"] == 0
+
+
+@pytest.mark.parametrize("endpoint", ["/rand", "/topdown", "/avg", "/avg-all"])
+@pytest.mark.parametrize("women_are_strongest", [True, False])
+@pytest.mark.parametrize(
+    "total, female_count", [(3, 1), (7, 1), (7, 3), (9, 5), (11, 5), (11, 11), (13, 7)]
+)
+def test_smaller_team_never_has_more_females(
+    client, endpoint, women_are_strongest, total, female_count
+):
+    ids = [f"p{i}" for i in range(total)]  # strongest first
+    females = set(ids[:female_count] if women_are_strongest else ids[-female_count:])
+    players = make_players(total, males=tuple(set(ids) - females))
+
+    for _ in range(20):  # /rand is random, repeat it
+        resp = client.post(endpoint, json={"balance_females": True, "players": players})
+        assert resp.status_code == 200
+        body = resp.get_json()
+        for split in body.get("combinations", [body]):
+            smaller, larger = sorted((split["team_a"], split["team_b"]), key=len)
+            assert len(larger) - len(smaller) == 1
+            counts = [len(females & set(team)) for team in (smaller, larger)]
+            assert counts[1] - counts[0] in (0, 1), (endpoint, counts)
