@@ -34,8 +34,10 @@ results start moving individual ratings.</p>
 <p>Set <code>"balance_females": true</code> at the top level of the request to
 keep the number of females equal in both teams. It works with every endpoint
 and is <strong>disabled by default</strong>. With an odd number of females one
-team has exactly one more; with a single female she simply lands in one of the
-teams; with zero females the flag changes nothing.</p>
+team has exactly one more. When the number of players is odd too, that is
+always the larger team, so the smaller team never has more females; with a
+single female she then lands in the larger team. With zero females the flag
+changes nothing.</p>
 
 <h3>Order of the players</h3>
 <p>In every response each team lists its players <strong>strongest first</strong>

@@ -227,6 +227,26 @@ def _assign_balanced(ids_desc, a, b, players):
             (b if total_b < total_a else a).append(pid)
 
 
+def _females(ids, players):
+    return sum(1 - players[pid]["male"] for pid in ids)
+
+
+def _larger_team_takes_more_females(a, b, players):
+    """With an odd player count the smaller team never has more females than
+    the larger one. When the dealing broke that, the player dealt last (a male
+    then) moves over, so the larger team becomes the one with the extra female."""
+    smaller, larger = sorted((a, b), key=len)
+    if len(smaller) < len(larger) and _females(smaller, players) > _females(larger, players):
+        smaller.append(larger.pop())
+
+
+def _split_allowed(a_females, total_females, n):
+    """The female rule for a split whose team A has `a_females`. With an odd
+    player count team A is the smaller team (see _candidate_teams)."""
+    b_females = total_females - a_females
+    return abs(a_females - b_females) <= 1 and not (n % 2 and a_females > b_females)
+
+
 def _teams_dict(a_ids, b_ids, players):
     """Both teams as {id: player}, each listed strongest first."""
     return {
@@ -291,11 +311,11 @@ def _ranked_splits(players, balance_females, limit, shuffle_ties=False):
     average ordinal first, as [(team_a_ids, team_b_ids)], plus how many splits
     there are in all.
 
-    With balance_females a split whose female counts differ by 2 or more is
-    not a candidate. Equal differences are common (new groups rate everyone
-    the same): they come out in a stable order, or random with shuffle_ties.
-    Players are taken in sorted id order, so the order they were sent in never
-    matters."""
+    With balance_females a split whose female counts differ by 2 or more, or
+    where the smaller team has more females, is not a candidate. Equal
+    differences are common (new groups rate everyone the same): they come out
+    in a stable order, or random with shuffle_ties. Players are taken in sorted
+    id order, so the order they were sent in never matters."""
     ids = sorted(players)
     n = len(ids)
     ordinal = [_ordinal(players[pid]) for pid in ids]
@@ -308,12 +328,10 @@ def _ranked_splits(players, balance_females, limit, shuffle_ties=False):
     def scored():
         nonlocal seen
         for team_a in _candidate_teams(n):
-            if balance_females:
-                a_females = sum(females[i] for i in team_a)
-                # one team may have at most one female more (odd female counts);
-                # with zero or one female this filters nothing
-                if abs(a_females - (total_females - a_females)) >= 2:
-                    continue
+            if balance_females and not _split_allowed(
+                sum(females[i] for i in team_a), total_females, n
+            ):
+                continue
             a_total = sum(ordinal[i] for i in team_a)
             difference = abs(a_total / size - (total_ordinal - a_total) / (n - size))
             seen += 1
@@ -348,10 +366,10 @@ def _random_split(players, balance_females, avoid=frozenset()):
         for team_a in _candidate_teams(n):
             if team_a in skip:
                 continue
-            if balance_females:
-                a_females = sum(females[i] for i in team_a)
-                if abs(a_females - (total_females - a_females)) >= 2:
-                    continue
+            if balance_females and not _split_allowed(
+                sum(females[i] for i in team_a), total_females, n
+            ):
+                continue
             seen += 1
             # reservoir sampling: every candidate ends up chosen with equal odds
             if random.random() * seen < 1:  # nosemgrep - ignore B311
@@ -441,8 +459,9 @@ Invalid input is answered with HTTP 400 and an <code>error</code> message.
 
 <p>Set <code>"balance_females": true</code> at the top level to keep the number
 of females equal in both teams (with an odd number of females one team has one
-more; with zero females it changes nothing). It works with every endpoint and
-is disabled by default.</p>
+more, and with an odd number of players that is the larger team; with zero
+females it changes nothing). It works with every endpoint and is disabled by
+default.</p>
 
 <h3>Create a JSON file</h3>
 <pre>
@@ -497,6 +516,7 @@ def _random_teams(players, balance_females):
         random.shuffle(males)  # nosemgrep - ignore B311
         _assign_to_smaller(females, a, b, tie_random=True)
         _assign_to_smaller(males, a, b, tie_random=True)
+        _larger_team_takes_more_females(a, b, players)
     else:
         ids = list(players.keys())
         random.shuffle(ids)  # nosemgrep - ignore B311
@@ -539,6 +559,7 @@ def topdown():
         males.sort(key=lambda pid: _ordinal(players[pid]), reverse=True)
         _assign_balanced(females, a, b, players)
         _assign_balanced(males, a, b, players)
+        _larger_team_takes_more_females(a, b, players)
     else:
         sorted_desc = sorted(players.keys(), key=lambda pid: _ordinal(players[pid]), reverse=True)
         first_half = sorted_desc[len(sorted_desc) // 2 :]  # weaker half
